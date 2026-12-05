@@ -148,7 +148,7 @@ jobs:
           set -eo pipefail
           chmod +x packages/edifier_core_ffi/cargokit/*.sh
           flutter pub get 2>&1 | tee -a /tmp/ci-build.log
-          flutter build apk --release -v 2>&1 | tee -a /tmp/ci-build.log
+          flutter build apk --release --android-skip-build-dependency-validation 2>&1 | tee -a /tmp/ci-build.log
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/W820NB-AutoOff-Android-${{ needs.meta.outputs.tag }}.apk"
 

@@ -19,8 +19,8 @@ Cross-platform Rust FFI engine for Edifier protocol and idle audio monitoring.
     :name => 'Build Rust library',
     :script => 'bash "$PODS_TARGET_SRCROOT/../cargokit/build_pod.sh" ../rust edifier_core_ffi',
     :execution_position => :before_compile,
-    :input_files => ['${BUILT_PRODUCTS_DIR}/cargokit_phony'],
-    :output_files => ["${BUILT_PRODUCTS_DIR}/cargokit_phony_out"]
+    :output_files => ["${PODS_CONFIGURATION_BUILD_DIR}/edifier_core_ffi/libedifier_core_ffi.a"],
+    :always_out_of_date => '1'
   }
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
