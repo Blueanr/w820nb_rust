@@ -142,12 +142,23 @@ pub fn is_desktop_audio_playing() -> Option<bool> {
     Some(false)
 }
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static IOS_AUDIO_CB: AtomicUsize = AtomicUsize::new(0);
+
+#[no_mangle]
+pub extern "C" fn w820_register_ios_audio_cb(cb: extern "C" fn() -> bool) {
+    IOS_AUDIO_CB.store(cb as usize, Ordering::Relaxed);
+}
+
 #[cfg(target_os = "ios")]
 pub fn is_desktop_audio_playing() -> Option<bool> {
-    extern "C" {
-        fn w820_ios_is_audio_playing() -> bool;
+    let raw = IOS_AUDIO_CB.load(Ordering::Relaxed);
+    if raw == 0 {
+        return None;
     }
-    Some(unsafe { w820_ios_is_audio_playing() })
+    let cb: extern "C" fn() -> bool = unsafe { std::mem::transmute(raw) };
+    Some(cb())
 }
 
 #[cfg(not(any(

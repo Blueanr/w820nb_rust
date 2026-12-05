@@ -38,7 +38,7 @@ jobs:
           echo "tag=v${RAW_VER}" >> "${GITHUB_OUTPUT}"
           echo "Detected version: v${RAW_VER}"
 
-      - name: Install Rust Stable & Run Core Protocol Tests
+      - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run Rust Unit Tests
@@ -127,7 +127,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -145,11 +145,28 @@ jobs:
 
       - name: Build Android Release APK
         run: |
+          set -eo pipefail
           chmod +x packages/edifier_core_ffi/cargokit/*.sh
-          flutter pub get
-          flutter build apk --release
+          flutter pub get 2>&1 | tee -a /tmp/ci-build.log
+          flutter build apk --release -v 2>&1 | tee -a /tmp/ci-build.log
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/W820NB-AutoOff-Android-${{ needs.meta.outputs.tag }}.apk"
+
+      - name: Upload Failure Log (Android)
+        if: failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TMP_DIAG=$(mktemp -d)
+          tail -n 500 /tmp/ci-build.log > "${TMP_DIAG}/ci-build.log"
+          cd "${TMP_DIAG}"
+          git init -b ci-debug-android
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-build.log
+          git commit -m "ci: android diagnostic log for ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-debug-android
 
       - name: Upload Android Artifact
         uses: actions/upload-artifact@v4
@@ -170,7 +187,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Unlink Homebrew Rust (Cargokit Requirement)
-        run: brew unlink rust || true
+        run: |
+          if brew list --formula 2>/dev/null | grep -qx rust; then
+            brew unlink rust
+          fi
 
       - name: Install Rust Apple Darwin Targets
         uses: dtolnay/rust-toolchain@stable
@@ -185,17 +205,33 @@ jobs:
 
       - name: Build macOS Release App
         run: |
+          set -eo pipefail
           chmod +x packages/edifier_core_ffi/cargokit/*.sh
-          flutter config --no-enable-swift-package-manager
-          flutter pub get
-          flutter build macos --release
+          flutter pub get 2>&1 | tee -a /tmp/ci-build.log
+          flutter build macos --release 2>&1 | tee -a /tmp/ci-build.log
           APP_PATH=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n 1)
           if [ -z "${APP_PATH}" ]; then
-            echo "Error: macOS .app bundle not found"
+            echo "Error: macOS .app bundle not found" | tee -a /tmp/ci-build.log
             exit 1
           fi
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "dist/W820NB-AutoOff-macOS-${{ needs.meta.outputs.tag }}.zip"
+
+      - name: Upload Failure Log (macOS)
+        if: failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TMP_DIAG=$(mktemp -d)
+          tail -n 500 /tmp/ci-build.log > "${TMP_DIAG}/ci-build.log"
+          cd "${TMP_DIAG}"
+          git init -b ci-debug-macos
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-build.log
+          git commit -m "ci: macos diagnostic log for ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-debug-macos
 
       - name: Upload macOS Artifact
         uses: actions/upload-artifact@v4
@@ -218,7 +254,9 @@ jobs:
       - name: Unlink Homebrew Rust & Install Procursus ldid
         run: |
           set -eo pipefail
-          brew unlink rust || true
+          if brew list --formula 2>/dev/null | grep -qx rust; then
+            brew unlink rust
+          fi
           if ! command -v ldid >/dev/null 2>&1; then
             if ! brew install ldid-procursus; then
               ARCH_NAME=$(uname -m)
@@ -248,13 +286,12 @@ jobs:
         run: |
           set -eo pipefail
           chmod +x packages/edifier_core_ffi/cargokit/*.sh
-          flutter config --no-enable-swift-package-manager
-          flutter pub get
-          flutter build ios --release --no-codesign
+          flutter pub get 2>&1 | tee -a /tmp/ci-build.log
+          flutter build ios --release --no-codesign 2>&1 | tee -a /tmp/ci-build.log
 
           APP_BUNDLE="build/ios/iphoneos/Runner.app"
           if [ ! -d "${APP_BUNDLE}" ]; then
-            echo "Error: Runner.app not found at ${APP_BUNDLE}"
+            echo "Error: Runner.app not found at ${APP_BUNDLE}" | tee -a /tmp/ci-build.log
             exit 1
           fi
 
@@ -269,26 +306,42 @@ jobs:
                 FW_EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$fw/Info.plist" 2>/dev/null || true)
                 if [ -n "${FW_EXEC}" ] && [ -f "$fw/${FW_EXEC}" ]; then
                   codesign --remove-signature "$fw/${FW_EXEC}" || true
-                  ldid -S "$fw/${FW_EXEC}"
+                  ldid -S "$fw/${FW_EXEC}" 2>&1 | tee -a /tmp/ci-build.log
                 fi
               fi
             done
             for dylib in Payload/Runner.app/Frameworks/*.dylib; do
               [ -f "$dylib" ] || continue
               codesign --remove-signature "$dylib" || true
-              ldid -S "$dylib"
+              ldid -S "$dylib" 2>&1 | tee -a /tmp/ci-build.log
             done
           fi
 
           codesign --remove-signature "Payload/Runner.app/Runner" || true
-          ldid -Sios/entitlements.plist "Payload/Runner.app/Runner"
-          ldid -e "Payload/Runner.app/Runner"
+          ldid -Sios/entitlements.plist "Payload/Runner.app/Runner" 2>&1 | tee -a /tmp/ci-build.log
+          ldid -e "Payload/Runner.app/Runner" 2>&1 | tee -a /tmp/ci-build.log
 
-          plutil -lint "Payload/Runner.app/Info.plist"
+          plutil -lint "Payload/Runner.app/Info.plist" 2>&1 | tee -a /tmp/ci-build.log
           IPA_FILE="dist/W820NB-AutoOff-iOS-${{ needs.meta.outputs.tag }}.ipa"
           TIPA_FILE="dist/W820NB-AutoOff-iOS-TrollStore-${{ needs.meta.outputs.tag }}.tipa"
           zip -9 -qr "${IPA_FILE}" Payload
           cp "${IPA_FILE}" "${TIPA_FILE}"
+
+      - name: Upload Failure Log (iOS)
+        if: failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TMP_DIAG=$(mktemp -d)
+          tail -n 500 /tmp/ci-build.log > "${TMP_DIAG}/ci-build.log"
+          cd "${TMP_DIAG}"
+          git init -b ci-debug-ios
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-build.log
+          git commit -m "ci: ios diagnostic log for ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-debug-ios
 
       - name: Upload iOS TrollStore Artifact
         uses: actions/upload-artifact@v4
@@ -320,12 +373,15 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Push Version Tag (${{ needs.meta.outputs.tag }})
+      - name: Clean Diagnostic Branches & Push Version Tag (${{ needs.meta.outputs.tag }})
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.meta.outputs.tag }}
         run: |
           ls -lh artifacts/
+          for b in ci-debug-android ci-debug-macos ci-debug-ios; do
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" --delete "$b" || true
+          done
           git tag -f "${RELEASE_TAG}" "${GITHUB_SHA}"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${RELEASE_TAG}"
 

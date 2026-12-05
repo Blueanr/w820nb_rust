@@ -11,6 +11,7 @@ Cross-platform Rust FFI engine for Edifier protocol and idle audio monitoring.
 
   s.source           = { :path => '.' }
   s.source_files     = 'Classes/**/*'
+  s.frameworks       = 'Foundation', 'CoreAudio'
   s.dependency 'FlutterMacOS'
   s.platform = :osx, '12.0'
 

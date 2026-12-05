@@ -70,3 +70,10 @@ bool w820_ios_is_audio_playing(void) {
     BOOL avPlaying = [session isOtherAudioPlaying] || [session secondaryAudioShouldBeSilencedHint];
     return (avPlaying || g_mrPlaying) ? true : false;
 }
+
+extern void w820_register_ios_audio_cb(bool (*cb)(void));
+
+__attribute__((constructor))
+static void w820_ios_init_bridge(void) {
+    w820_register_ios_audio_cb(w820_ios_is_audio_playing);
+}
