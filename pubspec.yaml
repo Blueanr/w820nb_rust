@@ -1,0 +1,23 @@
+name: w820nb_poweroff
+description: "Minimalist cross-platform auto power-off companion for Edifier W820NB headphones (Rust + Flutter)."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  edifier_core_ffi:
+    path: packages/edifier_core_ffi
+  universal_ble: ^3.4.2
+  shared_preferences: ^2.5.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

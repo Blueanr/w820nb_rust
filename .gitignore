@@ -1,0 +1,70 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+Thumbs.db
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IDE
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Flutter / Dart / Pub
+**/doc/api/
+**/ios/Flutter/.last_build_id
+**/.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+**/build/
+/coverage/
+.widget_preview/
+
+# Ephemeral & CocoaPods / Symlinks
+ios/Pods/
+macos/Pods/
+ios/.symlinks/
+macos/.symlinks/
+ios/Podfile.lock
+macos/Podfile.lock
+ios/Flutter/ephemeral/
+macos/Flutter/ephemeral/
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+
+# Android Gradle local files
+android/.gradle/
+android/local.properties
+android/**/GeneratedPluginRegistrant.java
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Rust & Cargokit build artifacts
+**/target/
+packages/edifier_core_ffi/cargokit/build_tool/.dart_tool/
+packages/edifier_core_ffi/cargokit/build_tool/pubspec.lock
+
+# Release packaging outputs
+/dist/
+/Payload/
+*.ipa
+*.tipa
+*.apk
+*.aab
+*.dSYM.zip
+*.dSYM
+app.*.symbols
+app.*.map.json

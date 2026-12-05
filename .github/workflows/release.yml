@@ -1,0 +1,348 @@
+name: Build & Release (5 Platforms)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    name: Verify Rust Core & Extract Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Extract Version from pubspec.yaml
+        id: ver
+        run: |
+          set -eo pipefail
+          RAW_VER=$(sed -n 's/^version:[[:space:]]*\([^[:space:]#+]*\).*/\1/p' pubspec.yaml | head -n 1)
+          if [ -z "${RAW_VER}" ]; then
+            echo "Error: version not found in pubspec.yaml"
+            exit 1
+          fi
+          echo "version=${RAW_VER}" >> "${GITHUB_OUTPUT}"
+          echo "tag=v${RAW_VER}" >> "${GITHUB_OUTPUT}"
+          echo "Detected version: v${RAW_VER}"
+
+      - name: Install Rust Stable & Run Core Protocol Tests
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run Rust Unit Tests
+        run: cargo test --manifest-path packages/edifier_core_ffi/rust/Cargo.toml
+
+  build-windows:
+    name: Build Windows (x64)
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Windows Release
+        shell: pwsh
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter build windows --release
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "dist/W820NB-AutoOff-Windows-x64-${{ needs.meta.outputs.tag }}.zip" -Force
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-windows-x64
+          path: dist/W820NB-AutoOff-Windows-x64-${{ needs.meta.outputs.tag }}.zip
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux (x64)
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK & BlueZ Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libdbus-1-dev
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Linux Release
+        run: |
+          chmod +x packages/edifier_core_ffi/cargokit/*.sh
+          flutter pub get
+          flutter build linux --release
+          mkdir -p dist
+          tar -czf "dist/W820NB-AutoOff-Linux-x64-${{ needs.meta.outputs.tag }}.tar.gz" -C build/linux/x64/release/bundle .
+
+      - name: Upload Linux Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-linux-x64
+          path: dist/W820NB-AutoOff-Linux-x64-${{ needs.meta.outputs.tag }}.tar.gz
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android (APK)
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Rust Android Targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Android Release APK
+        run: |
+          chmod +x packages/edifier_core_ffi/cargokit/*.sh
+          flutter pub get
+          flutter build apk --release
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/W820NB-AutoOff-Android-${{ needs.meta.outputs.tag }}.apk"
+
+      - name: Upload Android Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-android-apk
+          path: dist/W820NB-AutoOff-Android-${{ needs.meta.outputs.tag }}.apk
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS (Universal)
+    needs: meta
+    runs-on: macos-latest
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Unlink Homebrew Rust (Cargokit Requirement)
+        run: brew unlink rust || true
+
+      - name: Install Rust Apple Darwin Targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build macOS Release App
+        run: |
+          chmod +x packages/edifier_core_ffi/cargokit/*.sh
+          flutter config --no-enable-swift-package-manager
+          flutter pub get
+          flutter build macos --release
+          APP_PATH=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "${APP_PATH}" ]; then
+            echo "Error: macOS .app bundle not found"
+            exit 1
+          fi
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "dist/W820NB-AutoOff-macOS-${{ needs.meta.outputs.tag }}.zip"
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-macos-universal
+          path: dist/W820NB-AutoOff-macOS-${{ needs.meta.outputs.tag }}.zip
+          if-no-files-found: error
+
+  build-ios:
+    name: Build iOS 15+ (TrollStore .tipa)
+    needs: meta
+    runs-on: macos-latest
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Unlink Homebrew Rust & Install Procursus ldid
+        run: |
+          set -eo pipefail
+          brew unlink rust || true
+          if ! command -v ldid >/dev/null 2>&1; then
+            if ! brew install ldid-procursus; then
+              ARCH_NAME=$(uname -m)
+              if [ "${ARCH_NAME}" = "arm64" ]; then
+                LDID_ASSET="ldid_macos_arm64"
+              else
+                LDID_ASSET="ldid_macos_x86_64"
+              fi
+              curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/latest/download/${LDID_ASSET}" -o /tmp/ldid
+              sudo install -m 755 /tmp/ldid /usr/local/bin/ldid
+            fi
+          fi
+          which ldid
+
+      - name: Install Rust iOS Target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Unsigned iOS Release & Package TrollStore .tipa
+        run: |
+          set -eo pipefail
+          chmod +x packages/edifier_core_ffi/cargokit/*.sh
+          flutter config --no-enable-swift-package-manager
+          flutter pub get
+          flutter build ios --release --no-codesign
+
+          APP_BUNDLE="build/ios/iphoneos/Runner.app"
+          if [ ! -d "${APP_BUNDLE}" ]; then
+            echo "Error: Runner.app not found at ${APP_BUNDLE}"
+            exit 1
+          fi
+
+          rm -rf Payload dist
+          mkdir -p Payload dist
+          cp -RL "${APP_BUNDLE}" Payload/
+
+          if [ -d "Payload/Runner.app/Frameworks" ]; then
+            for fw in Payload/Runner.app/Frameworks/*.framework; do
+              [ -d "$fw" ] || continue
+              if [ -f "$fw/Info.plist" ]; then
+                FW_EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$fw/Info.plist" 2>/dev/null || true)
+                if [ -n "${FW_EXEC}" ] && [ -f "$fw/${FW_EXEC}" ]; then
+                  codesign --remove-signature "$fw/${FW_EXEC}" || true
+                  ldid -S "$fw/${FW_EXEC}"
+                fi
+              fi
+            done
+            for dylib in Payload/Runner.app/Frameworks/*.dylib; do
+              [ -f "$dylib" ] || continue
+              codesign --remove-signature "$dylib" || true
+              ldid -S "$dylib"
+            done
+          fi
+
+          codesign --remove-signature "Payload/Runner.app/Runner" || true
+          ldid -Sios/entitlements.plist "Payload/Runner.app/Runner"
+          ldid -e "Payload/Runner.app/Runner"
+
+          plutil -lint "Payload/Runner.app/Info.plist"
+          IPA_FILE="dist/W820NB-AutoOff-iOS-${{ needs.meta.outputs.tag }}.ipa"
+          TIPA_FILE="dist/W820NB-AutoOff-iOS-TrollStore-${{ needs.meta.outputs.tag }}.tipa"
+          zip -9 -qr "${IPA_FILE}" Payload
+          cp "${IPA_FILE}" "${TIPA_FILE}"
+
+      - name: Upload iOS TrollStore Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-ios-trollstore
+          path: |
+            dist/W820NB-AutoOff-iOS-TrollStore-${{ needs.meta.outputs.tag }}.tipa
+            dist/W820NB-AutoOff-iOS-${{ needs.meta.outputs.tag }}.ipa
+          if-no-files-found: error
+
+  release:
+    name: Publish Versioned GitHub Release
+    needs:
+      - meta
+      - build-windows
+      - build-linux
+      - build-android
+      - build-macos
+      - build-ios
+    if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download All Platform Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Push Version Tag (${{ needs.meta.outputs.tag }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          ls -lh artifacts/
+          git tag -f "${RELEASE_TAG}" "${GITHUB_SHA}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${RELEASE_TAG}"
+
+      - name: Create / Update GitHub Release (${{ needs.meta.outputs.tag }})
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: "W820NB Auto-Off ${{ needs.meta.outputs.tag }} (Windows / macOS / Linux / Android / iOS)"
+          body: |
+            ### 漫步者 W820NB 极简跨平台自动关机工具 `${{ needs.meta.outputs.tag }}` (Rust + Flutter)
+            - **Windows (x64)**：`W820NB-AutoOff-Windows-x64-${{ needs.meta.outputs.tag }}.zip`（支持已配对经典蓝牙 RFCOMM 直连与 BLE）
+            - **macOS (Universal)**：`W820NB-AutoOff-macOS-${{ needs.meta.outputs.tag }}.zip`（macOS 12.0+，Apple Silicon & Intel）
+            - **Linux (x64)**：`W820NB-AutoOff-Linux-x64-${{ needs.meta.outputs.tag }}.tar.gz`
+            - **Android**：`W820NB-AutoOff-Android-${{ needs.meta.outputs.tag }}.apk`（Android 7.0+）
+            - **iOS / iPadOS 15.0+ (TrollStore)**：`W820NB-AutoOff-iOS-TrollStore-${{ needs.meta.outputs.tag }}.tipa`
+              - TrollStore 一键安装链接：`apple-magnifier://install?url=https://github.com/${{ github.repository }}/releases/download/${{ needs.meta.outputs.tag }}/W820NB-AutoOff-iOS-TrollStore-${{ needs.meta.outputs.tag }}.tipa`
+          prerelease: false
+          make_latest: true
+          generate_release_notes: true
+          files: artifacts/*
