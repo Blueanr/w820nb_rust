@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.blueanr" "\0"
-            VALUE "FileDescription", "w820nb_poweroff" "\0"
+            VALUE "CompanyName", "Blueanr" "\0"
+            VALUE "FileDescription", "W820NB Auto-Off" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "w820nb_poweroff" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.blueanr. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Blueanr. All rights reserved." "\0"
             VALUE "OriginalFilename", "w820nb_poweroff.exe" "\0"
-            VALUE "ProductName", "w820nb_poweroff" "\0"
+            VALUE "ProductName", "W820NB Auto-Off" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
